@@ -1,0 +1,52 @@
+name: Build IPA
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Use the newest Xcode 26
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$X" ]; then sudo xcode-select -s "$X"; fi
+          xcodebuild -version
+      - name: Build the game
+        run: |
+          npm ci
+          node build.mjs
+          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install pillow
+      - name: Launch it in an iPhone simulator
+        run: |
+          /tmp/v/bin/python ios/build_ipa.py 1.0.${{ github.run_number }} --sim
+          codesign -s - --force build/Payload/DekRush.app
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
+          xcrun simctl boot $ID && xcrun simctl bootstatus $ID -b
+          xcrun simctl install $ID build/Payload/DekRush.app
+          xcrun simctl launch $ID com.dek.dekrush
+          sleep 45
+          mkdir -p shots && xcrun simctl io $ID screenshot shots/home.png
+          xcrun simctl spawn $ID launchctl list | grep com.dek.dekrush
+      - name: Save the simulator screenshot
+        if: always()
+        run: |
+          [ -f shots/home.png ] || exit 0
+          sips -Z 1200 shots/home.png
+          cd shots && git init -q -b ci-shots && git add . && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Simulator screenshot, build ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-shots
+      - name: Build the IPA
+        run: |
+          /tmp/v/bin/python ios/build_ipa.py 1.0.${{ github.run_number }}
+          otool -l build/Payload/DekRush.app/DekRush | grep -A4 LC_BUILD_VERSION
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: DekRush v1.0.${{ github.run_number }}
+          make_latest: true
+          body: Unsigned IPA for iPhone. Open it in LiveContainer, Sideloadly or AltStore.
+          files: build/DekRush.ipa

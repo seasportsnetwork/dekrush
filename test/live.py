@@ -1,0 +1,41 @@
+import asyncio
+from playwright.async_api import async_playwright
+
+
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
+        pg = await b.new_page(viewport={'width': 393, 'height': 700})
+        pg.on('pageerror', lambda e: print('ERR', e))
+        await pg.goto('file:///home/claude/dekrush/dist/index.html')
+        await pg.wait_for_timeout(1000)
+        await pg.click('#playBtn')
+        await pg.wait_for_timeout(1000)
+        await pg.mouse.move(200, 500)
+        await pg.mouse.down()
+        await pg.mouse.move(290, 500, steps=5)
+        await pg.wait_for_timeout(1200)
+        print('drag right x =', await pg.evaluate('dek.G.x'))
+        await pg.mouse.move(110, 500, steps=5)
+        await pg.wait_for_timeout(1200)
+        await pg.mouse.up()
+        print('drag left x =', await pg.evaluate('dek.G.x'))
+        await pg.click('#pauseBtn')
+        d = await pg.evaluate('dek.G.dist')
+        await pg.wait_for_timeout(500)
+        print('pause holds', d == await pg.evaluate('dek.G.dist'))
+        await pg.click('#resume')
+        await pg.wait_for_timeout(500)
+        print('resume moves', d < await pg.evaluate('dek.G.dist'))
+        await pg.click('#pauseBtn')
+        await pg.click('#pauseS .home')
+        await pg.evaluate('dek.save.coins=200')
+        await pg.click('#upBtn')
+        await pg.click('[data-u=recruits]')
+        print('buy', await pg.evaluate('[dek.save.coins,dek.save.up.recruits]'))
+        await pg.reload()
+        await pg.wait_for_timeout(1000)
+        print('after reload', await pg.evaluate('[dek.save.coins,dek.save.up.recruits]'))
+        await b.close()
+
+asyncio.run(main())
